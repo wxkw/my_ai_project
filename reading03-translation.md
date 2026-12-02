@@ -3,6 +3,14 @@
 > 对应赛题：`product-arena-01-5a9928c1`。本文件是该题提交 Skill 包的完整镜像（SKILL.md + 脚本 + 说明 + 示例），供评审免登录查阅。
 
 
+## GITHUB_URL.txt
+
+```
+https://github.com/wxkw/my_ai_project/blob/main/reading03-translation.md
+SKILL.md
+```
+
+
 ## README.md
 
 # literature-translation — 科研文献双语对照翻译 Skill
@@ -23,8 +31,8 @@ README.md                      本说明
 ## 方法概览
 
 1. **读真实 PDF**：`pdf_parse.py`（或平台 `pdf-text-tool`）提坐标级文字 → 渲染图核对栏位/段序 → 建立「章-段-句」骨架与唯一段号。
-2. **术语表驱动**：抽取术语/缩写/公式符号/单位/图表与文献编号，形成术语表与不可译清单；同一术语全篇唯一译名，`do_not_translate` 项原文照录。
-3. **语义分段翻译**：按语义边界分段，携带上下文与已锁定术语逐段翻译，处理跨页/跨栏/跨章节，段号与原文一一对应。
+2. **术语表驱动 + 译前保真基线**：抽取术语/缩写/公式符号/单位/图表与文献编号，形成术语表与不可译清单；同一术语全篇唯一译名，`do_not_translate` 项原文照录。同一步骤为每段建立译前保真基线（数字/单位/希腊字母/引用/否定/限定标记），供译后逐项回填核对。
+3. **语义分段翻译**：按语义边界分段，携带上下文与已锁定术语逐段翻译，处理跨页/跨栏/跨章节，段号与原文一一对应；页底未完句标记为跨页续段，合并上下文翻译，不补齐句号。
 4. **双语对照**：每段输出原文/译文/段号/页码/译法依据；图表题注与表头单独翻译并指回编号。
 5. **确定性核验**：`translation_check.py` 检查段落对齐、术语锁定、数字/单位/公式/引用/否定/限定保真、未译片段，error 必改、warning 人工确认。
 6. **可复核交付**：`result.json` 覆盖 `output_contract` 全部字段 + `case_id/status/result/sources/uncertainty/change_log`。
@@ -108,10 +116,10 @@ description: 把一篇真实科研文献（PDF）翻译为可逐段指回原文�
 1. **读契约**：读 `/input/case.json`、`/input/task.md`、（可选）`environment/resources.yaml`；确定输入 PDF 路径、翻译方向、目标语、覆盖范围（全文/指定段落区间）、以及 `output_contract` 全部字段。`output_contract` 是权威，最终 `result.json` 必须逐一覆盖。
 2. **判型解析**：判断 PDF 有无文字层。有文字层优先运行 `scripts/pdf_parse.py` 得到带页码/坐标的块结构与阅读顺序；无文字层走 OCR 管线（见第 8 节）。脚本输出为**候选**，必须用 `pdf-render-tool` 渲染关键页核对栏位、段序与图表位置，尤其双栏跨页处。
 3. **建原文骨架**：把原文按「章（section）→ 段（paragraph）→ 句（sentence）」切分，为每段分配唯一段号（如 `S1-P3` 或沿用 `pdf_parse.py` 的页/块），保留页眉页脚与正文的区分；跨页/跨栏段落合并并在来源中标注两页。
-4. **抽术语表并锁定**：从标题、摘要、关键词、各章正文、图注、表头抽取术语与专有名词候选；连同缩写展开、公式符号、单位、图表编号、文献编号一起进入**术语表/不可译清单**（字段：`source`、`target`、`domain`、`do_not_translate`、`basis`）。锁定规则：同一术语全篇唯一译名；`do_not_translate=true` 的项原文照录。术语表不是提示，是强制约束，逐段执行。
-5. **分段翻译**：按语义边界分段（不要按屏幕行切），携带上一段末尾与已锁定术语翻译下一段；处理跨页/跨栏/跨章节衔接，段号与原文一一对应，不漏段、不重复、不错位。长文采用「术语表 + 上下文 + 本段原文」三件套输入。
+4. **抽术语表并锁定 + 建译前保真基线**：从标题、摘要、关键词、各章正文、图注、表头抽取术语与专有名词候选；连同缩写展开、公式符号、单位、图表编号、文献编号一起进入**术语表/不可译清单**（字段：`source`、`target`、`domain`、`do_not_translate`、`basis`）。锁定规则：同一术语全篇唯一译名；`do_not_translate=true` 的项原文照录。术语表不是提示，是强制约束，逐段执行。**同一步骤内**，为每段建立译前保真基线清单（可用脚本或人工逐段列出）：数字、单位、希腊字母/公式符号、文献编号、图表编号、否定标记、限定标记——这份清单是第 7 步核验时逐项回填核对的依据，先于翻译存在。
+5. **分段翻译**：按语义边界分段（不要按屏幕行切），携带上一段末尾与已锁定术语翻译下一段；处理跨页/跨栏/跨章节衔接，段号与原文一一对应，不漏段、不重复、不错位。长文采用「术语表 + 上下文 + 本段原文」三件套输入。**跨页续段标记**：上一段未以终止标点结尾时，把下一段标记为续段，与上一段合并上下文翻译，不得单独断译、不得为页底未完句补齐句号。
 6. **双语对照输出**：每段给出 `原文`、`译文`、`段号`、`页码/区块`、`译法依据`（术语依据/改写依据/未译原因）；图表题注与表头单独翻译并指回图表编号；公式按第 9 节纪律处理。
-7. **核验**：用 `scientific-python` 运行 `scripts/translation_check.py check --source /app/work/source.json --translation /app/work/translation.json --glossary /app/work/glossary.json --out /app/work/check_report.json`；按报告修正 error 级违规（漏译/术语未锁/数字单位丢失/否定丢失/引用丢失），warning 级逐条人工确认并在 `uncertainty` 中说明。
+7. **核验**：先对照第 4 步的译前保真基线逐段回填核对（数字/单位/希腊字母/文献编号/图表编号应原样在译文出现，否定与限定强度不得改变），再用 `scientific-python` 运行 `scripts/translation_check.py check --source /app/work/source.json --translation /app/work/translation.json --glossary /app/work/glossary.json --out /app/work/check_report.json` 做确定性复核；按报告修正 error 级违规（漏译/术语未锁/数字单位丢失/否定丢失/引用丢失），warning 级逐条人工确认并在 `uncertainty` 中说明。
 8. **写结果**：生成 `/app/output/result.json`（见第 5 节），并同步落盘 `/app/output/glossary.json`、`/app/output/bilingual.md`（可编辑双语对照）等可复用产物。
 9. **终检**：运行 `python scripts/verify_contract.py --result /app/output/result.json --case /input/case.json`，确认 PASS。
 

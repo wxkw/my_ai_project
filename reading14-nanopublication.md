@@ -3,6 +3,14 @@
 > 对应赛题：`product-arena-09-0e8befd4`。本文件是该题提交 Skill 包的完整镜像（SKILL.md + 脚本 + 说明 + 示例），供评审免登录查阅。
 
 
+## GITHUB_URL.txt
+
+```
+https://github.com/wxkw/my_ai_project/blob/main/reading14-nanopublication.md
+SKILL.md
+```
+
+
 ## README.md
 
 # nanopublication-builder — 科研断言结构化与导出 Skill
@@ -121,7 +129,11 @@ description: 把一篇真实论文的关键结论拆成可独立判断真假的�
 1. **读契约**：读 `/input/case.json`、`/input/task.md`、（可选）`environment/resources.yaml`；确定输入 PDF 路径、抽取范围（全篇/指定章节/指定结论）与 `output_contract` 全部字段。`output_contract` 是权威，最终 `result.json` 必须逐一覆盖。
 2. **解析原文**：有文字层优先运行 `scripts/pdf_parse.py` 得到带页码/坐标的块与阅读顺序；再用 `pdf-render-tool` 渲染关键页核对栏位、段序、图表与公式位置。无文字层走 OCR 管线（见第 8 节）。脚本输出为**候选**。
 3. **抽取来源元数据**：记录论文标识（`paper_id`）、题名、作者、年份、版本、DOI/标识符、数据来源（若有）。来源元数据必须真实，不猜测、不补造。
-4. **断言拆解**：把关键结论段落拆成单条可判定真假的断言。每条断言含 `subject`（主体）、`predicate`（谓词/关系，用受控词表）、`object`（宾语）、`negation`（是否否定）、`conditions`（限定条件列表）、`confidence`（置信依据）。复合句（并列/转折/因果）拆成多条，不整段塞字段。
+4. **断言拆解**：把关键结论段落拆成单条可判定真假的断言。每条断言含 `subject`（主体）、`predicate`（谓词/关系，用受控词表）、`object`（宾语）、`negation`（是否否定）、`conditions`（限定条件列表）、`confidence`（置信依据）。复合句（并列/转折/因果）拆成多条，不整段塞字段。拆解纪律（防漏拆、防重复、防改坏）：
+   - **先按句切分**结论段（注意保护 Fig./et al. 等缩写句点与小数点），再按并列/因果/转折锚点把复合句拆成原子候选；
+   - **覆盖率**：每个来源句至少对应一条断言；写完后逐句核对，漏拆的句必须补拆或写明"该句无可判真假命题"；
+   - **去重**：规范化后近似重复的断言对必须合并，或写明保持分离的理由并记入 `uncertainty`；
+   - **守恒**：断言表述不得丢失来源句的限定词（may/suggests/indicates 等）与否定；条件不完整时不写成无条件断言。
 5. **证据绑定**：为每条断言绑定**最小充分**证据片段（原文引文 `quote`）+ 原文位置（`page` + `paragraph/table/figure/formula`），区分 `basis: direct`（直接陈述）与 `basis: inference`（间接推论）；间接推论必须显式标注。
 6. **质量检查**：用 `scientific-python` 运行 `scripts/nanopub_tool.py validate --nanopub /app/work/nanopub.json --out /app/work/np_report.json`；修正 error（关系类型越界/证据缺失/主体混淆/来源元数据缺失），warning（复合断言/证据过长/间接推论/谓词与关系不一致）人工确认并写入 `uncertainty`。
 7. **导出**：`scripts/nanopub_tool.py export --nanopub /app/work/nanopub.json --out /app/output/nanopub.jsonld`，产出按 Nanopublication 四图（head/assertion/provenance/publicationinfo）组织的 JSON-LD。

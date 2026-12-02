@@ -3,6 +3,14 @@
 > 对应赛题：`product-arena-06-6d8cf72b`。本文件是该题提交 Skill 包的完整镜像（SKILL.md + 脚本 + 说明 + 示例），供评审免登录查阅。
 
 
+## GITHUB_URL.txt
+
+```
+https://github.com/wxkw/my_ai_project/blob/main/reading10-structured-notes.md
+SKILL.md
+```
+
+
 ## README.md
 
 # literature-structured-notes — 文献总结与结构化笔记 Skill
@@ -23,11 +31,12 @@ README.md                    本说明
 ## 方法概览
 
 1. **读真实 PDF**：`pdf_parse.py`（或平台 `pdf-text-tool`）提坐标级文字 → 渲染图核对栏位/段序 → 按原文标题层级还原章节 outline（不套通用摘要模板）。
-2. **论文卡片字段化**：按受控字段记录研究问题、数据、方法、方法条件、主要发现、结论、局限；每卡绑定章节与锚点。
-3. **知识点提取**：概念/变量/方法/结论拆成单条可检索条目，术语与同义表述统一归并，避免重复与矛盾。
-4. **锚点回链**：每条笔记/知识点带 `page/paragraph/table/figure/formula` 锚点，粒度与可核验性匹配。
-5. **确定性校验**：`notes_struct.py` 检查字段完整性、章节对齐、锚点合法性、知识点去重与近重复，error 必改、warning 人工确认。
-6. **可复用交付**：`result.json` 覆盖 `output_contract` 全部字段 + `case_id/status/result/sources/uncertainty/change_log`；另落盘 `notes.json`/`notes.md`。
+2. **锚点索引优先**：章节/段落/图/表/公式的可引用位置先落成锚点索引；笔记锚点必须命中索引（悬空锚点 = 疑似编造，禁止）；写完笔记后反向检查索引，未被引用的段落逐条确认漏记或略读，并给出段落覆盖率。
+3. **论文卡片字段化**：按受控字段记录研究问题、数据、方法、方法条件、主要发现、结论、局限；每卡绑定章节与锚点。
+4. **知识点提取**：概念/变量/方法/结论拆成单条可检索条目，术语与同义表述统一归并，避免重复与矛盾。
+5. **锚点回链**：每条笔记/知识点带 `page/paragraph/table/figure/formula` 锚点，粒度与可核验性匹配。
+6. **确定性校验**：`notes_struct.py` 检查字段完整性、章节对齐、锚点合法性、知识点去重与近重复，error 必改、warning 人工确认。
+7. **可复用交付**：`result.json` 覆盖 `output_contract` 全部字段 + `case_id/status/result/sources/uncertainty/change_log`；另落盘 `notes.json`/`notes.md`。
 
 ## 依赖
 
@@ -120,7 +129,7 @@ description: 把一篇真实论文整理为与原文章节一一对应、字段�
 
 1. **读契约**：读 `/input/case.json`、`/input/task.md`、（可选）`environment/resources.yaml`；确定输入 PDF 路径、任务范围（全篇/指定章节/指定问题）与 `output_contract` 全部字段。`output_contract` 是权威，最终 `result.json` 必须逐一覆盖。
 2. **解析原文**：有文字层优先运行 `scripts/pdf_parse.py` 得到带页码/坐标的块与阅读顺序；再用 `pdf-render-tool` 渲染关键页核对栏位、段序、图表位置，双栏跨页尤其要核。无文字层走 OCR 管线（见第 8 节）。脚本输出为**候选**。
-3. **建章节骨架**：按原文标题层级（编号 + 字号/加粗 + 位置）还原章节 outline，保留章节间承接关系；每段归入章节，段落分配唯一锚点（`page/paragraph`），图表/公式分配编号锚点。**不套用通用摘要模板**，笔记骨架必须与论文自身结构一致。
+3. **建章节骨架与锚点索引**：按原文标题层级（编号 + 字号/加粗 + 位置）还原章节 outline，保留章节间承接关系；每段归入章节，段落分配唯一锚点（`page/paragraph`），图表/公式分配编号锚点。这些锚点合在一起构成**锚点索引**（原文全部可引用位置的清单，落盘 `/app/work/anchors.json` 或同构结构）：后续每条笔记的锚点必须从索引中选取，**不得引用索引中不存在的位置（悬空锚点 = 疑似编造，禁止）**；写完全部笔记后反向检查索引——未被任何笔记引用的段落逐条人工确认是漏记（补笔记）还是确属略读（写入 `uncertainty`），并给出段落覆盖率说明。**不套用通用摘要模板**，笔记骨架必须与论文自身结构一致。
 4. **填论文卡片**：按受控字段记录——`research_question`（研究问题）、`data`（数据）、`methods`（方法）、`conditions`（方法条件，尤其是让结论成立的前提）、`findings`（主要发现）、`conclusion`（结论）、`limitations`（局限）；可选 `contributions/gap/variables/metrics`。每条卡片绑定 `section_id` 与锚点。
 5. **提知识点**：把重要概念、变量、方法、结论拆成单条可检索知识点；术语/缩写/同义表述统一（见第 7 节），避免条目重复或彼此矛盾；每条知识点带锚点。
 6. **确定性校验**：用 `scientific-python` 运行 `scripts/notes_struct.py validate --notes /app/work/notes.json --out /app/work/notes_report.json`；修正 error（字段缺失/章节错位/锚点缺失/知识点重复），warning（近重复/定位过粗）人工确认并写入 `uncertainty`。
@@ -160,6 +169,7 @@ description: 把一篇真实论文整理为与原文章节一一对应、字段�
 ## 6. 证据回链纪律
 
 - 每条关键笔记、每条知识点必须有 `sources` 锚点（页码 + 段落/图表/公式编号），锚点粒度与可核验性匹配。
+- 锚点必须命中第 3 步锚点索引中的真实位置；**悬空锚点（索引中不存在的页码/段落/图表编号）一律视为疑似编造，必须修正或剔除**，不得带入交付物。
 - 论断、数值、变量、方法条件必须与原文一致；锚点必须指向真正对应的位置，不得笼统给一个出处。
 - 未报告、无法判断、材料冲突**分别**写入 `uncertainty`；无法判断不得写成事实。
 

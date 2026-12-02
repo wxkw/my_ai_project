@@ -3,6 +3,14 @@
 > 对应赛题：`product-arena-10-760d1a0b`。本文件是该题提交 Skill 包的完整镜像（SKILL.md + 脚本 + 说明 + 示例），供评审免登录查阅。
 
 
+## GITHUB_URL.txt
+
+```
+https://github.com/wxkw/my_ai_project/blob/main/reading15-knowledge-graph.md
+SKILL.md
+```
+
+
 ## README.md
 
 # literature-knowledge-graph — 文献知识图谱构建 Skill
@@ -155,10 +163,11 @@ description: 从真实科研文献中抽取实体与关系、别名归一、为�
 
 ## 5. 实体对齐：对得齐
 
-1. 跨篇候选同一概念：用 `alias_groups` 记录 `ids`、`canonical`、`basis`（合并依据）。
-2. 不能强迫每个别名都合并；对**同名不同对象**（不同物理样品、模型实例、数据集、实验条件）用 `merge_decisions` 记录 `action: keep_separate` 及理由。
-3. 相同通用方法/材料术语**不代表**两篇使用了相同物理样品、模型实例或实验条件；不得误合并。
-4. 每次合并或保持分离都要写依据，供第三方复核。
+1. 先跑 `knowledge_graph.py --validate`：脚本对全部节点做**确定性表层折叠**（大小写、连字符/斜杠/标点、尾随复数、"全称 (缩写)"配对），在报告的 `merge_candidates` 字段自动列出合并候选并标记 `cross_paper`；`conflicts` 字段自动登记同一实体对的 supports/contradicts 冲突。
+2. 对每组候选逐组决策：确有依据的同对象用 `alias_groups` 记录 `ids`、`canonical`、`basis`（合并依据）；**跨篇候选默认不合并**。
+3. 不能强迫每个别名都合并；对**同名不同对象**（不同物理样品、模型实例、数据集、实验条件）用 `merge_decisions` 记录 `action: keep_separate` 及理由。
+4. 相同通用方法/材料术语**不代表**两篇使用了相同物理样品、模型实例或实验条件；不得误合并。
+5. 每次合并或保持分离都要写依据，供第三方复核；脚本的表层折叠发现不了的语义同义（不同词形同一对象）由 Agent 显式声明。
 
 ## 6. 证据绑定与查询：查得到、回得去
 
@@ -172,7 +181,7 @@ description: 从真实科研文献中抽取实体与关系、别名归一、为�
 
 ## 7. 工具：`scripts/knowledge_graph.py`
 
-- `--validate graph.json`：校验节点/边 schema、证据绑定、别名组与合并决策，返回问题清单（exit 0 = 通过）。
+- `--validate graph.json`：校验节点/边 schema、证据绑定、别名组与合并决策，返回问题清单（exit 0 = 通过）；报告另含确定性 `merge_candidates`（含 cross_paper 标记）、`conflicts`（同对 supports/contradicts 登记），并对 sources 中混入的 `page` 字段发出告警（本包定位是 JATS paragraph_id，**无 PDF 页码，禁止编造页码**）。
 - `--export-graphml graph.json --out out.graphml`：导出 GraphML。
 - `--export-jsonld graph.json --out out.jsonld`：导出 JSON-LD。
 - `--query neighbors|relation|evidence|path … graph.json`：执行查询。
@@ -351,6 +360,12 @@ this script then:
      relation types, evidence strength, mandatory source binding);
   2. normalizes aliases (alias_groups -> canonical label) and emits
      merge/conflict decisions instead of silently collapsing nodes;
+     additionally DETECTS merge candidates deterministically (surface
+     folding: case/hyphen/punct/plural + "Full Name (ABBR)" pairing,
+     cross-paper groups flagged, never auto-merged), registers
+     supports/contradicts conflicts on the same node pair, and warns
+     on any 'page' field in sources (locations are JATS paragraph_id;
+     this package has NO PDF page numbers -- never fabricate them);
   3. runs at least 3 real queries (neighbors / relation / evidence / path);
   4. exports a readable graph file (GraphML and/or JSON-LD).
 
@@ -433,6 +448,84 @@ def _norm(s):
     return re.sub(r"\s+", " ", str(s or "")).strip()
 
 
+_ABBR_PAIR = re.compile(r"^(?P<full>.+?)\s*\((?P<abbr>[A-Za-z0-9\-]{2,10})\)\s*$")
+
+
+def norm_label(label):
+    """Deterministic surface folding for alias-candidate detection:
+    case fold, hyphen/slash/punct fold, whitespace fold, trailing plural."""
+    s = str(label or "").strip().lower()
+    s = re.sub(r"[\-_/]", " ", s)
+    s = re.sub(r"[^a-z0-9 ]+", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    toks = s.split()
+    if toks and len(toks[-1]) > 3 and toks[-1].endswith("s") \
+            and not toks[-1].endswith("ss"):
+        toks[-1] = toks[-1][:-1]
+    return " ".join(toks)
+
+
+def label_keys(label):
+    """Grouping keys for a surface label, including 'Full Name (ABBR)' pairing."""
+    keys = {norm_label(label)}
+    m = _ABBR_PAIR.match(str(label or "").strip())
+    if m:
+        keys.add(norm_label(m.group("full")))
+        keys.add(norm_label(m.group("abbr")))
+    return {k for k in keys if k}
+
+
+def detect_merge_candidates(graph):
+    """Deterministic alias-candidate detection (red-team merge).
+
+    Groups nodes whose folded label keys intersect. Cross-paper groups are
+    flagged: they must NOT be merged automatically; the Agent decides
+    merge|keep_separate in merge_decisions with a stated reason.
+    """
+    nodes = graph.get("nodes") or []
+    key2ids = {}
+    for n in nodes:
+        nid = n.get("id")
+        if not nid:
+            continue
+        for k in label_keys(n.get("label")):
+            key2ids.setdefault(k, []).append(nid)
+    src_of = {}
+    for n in nodes:
+        srcs = n.get("sources") or []
+        src_of[n.get("id")] = {str(s.get("source_id") or "") for s in srcs
+                               if isinstance(s, dict)}
+    out = []
+    for key, ids in sorted(key2ids.items()):
+        ids = sorted(set(ids))
+        if len(ids) < 2:
+            continue
+        srcs = set()
+        for i in ids:
+            srcs |= src_of.get(i, set())
+        out.append({
+            "norm_key": key,
+            "ids": ids,
+            "basis": "规范化标签相同（大小写/连字符/标点/复数/缩写折叠后）",
+            "cross_paper": len(srcs) > 1,
+            "note": "跨篇候选默认不自动合并；需人工 merge|keep_separate 并写理由"
+                    if len(srcs) > 1 else "同篇候选，仍需人工确认合并依据",
+        })
+    return out
+
+
+def detect_conflicts(graph):
+    """Register node pairs carrying both supports and contradicts edges."""
+    pair_rels = {}
+    for e in graph.get("edges") or []:
+        key = (norm_label(e.get("source")), norm_label(e.get("target")))
+        pair_rels.setdefault(key, set()).add(e.get("relation"))
+    return [{"pair": list(p), "relations": sorted(rs),
+             "note": "同一实体对同时出现 supports/contradicts，保留双方证据并列入 uncertainty"}
+            for p, rs in sorted(pair_rels.items())
+            if "supports" in rs and "contradicts" in rs]
+
+
 def _valid_source(src):
     if not isinstance(src, dict):
         return False
@@ -478,6 +571,10 @@ def validate_graph(graph):
             problems.append("node %s has no evidence sources" % nid)
         elif not all(_valid_source(s) for s in srcs):
             problems.append("node %s has an incomplete source (need source_id, paragraph_id, quote)" % nid)
+        for s in srcs:
+            if isinstance(s, dict) and s.get("page") is not None:
+                warnings.append("node %s source has a 'page' field: 本包定位是 JATS "
+                                "paragraph_id，不是 PDF 页码，禁止编造页码" % nid)
 
     for e in edges:
         if not isinstance(e, dict):
@@ -506,6 +603,10 @@ def validate_graph(graph):
             problems.append("edge %s has no evidence sources" % eid)
         elif not all(_valid_source(s) for s in srcs):
             problems.append("edge %s has an incomplete source (need source_id, paragraph_id, quote)" % eid)
+        for s in srcs:
+            if isinstance(s, dict) and s.get("page") is not None:
+                warnings.append("edge %s source has a 'page' field: 本包定位是 JATS "
+                                "paragraph_id，不是 PDF 页码，禁止编造页码" % eid)
 
     # alias groups must reference known nodes and carry a basis
     for i, ag in enumerate(graph.get("alias_groups") or []):
@@ -770,6 +871,52 @@ def self_test():
         print("SELF-TEST FAIL: bad graph should be flagged")
         ok = False
 
+    # deterministic merge-candidate detection (alias folding + abbr pairing)
+    mg = {
+        "nodes": [
+            {"id": "n1", "label": "cyclic voltammetry (CV)", "type": "method",
+             "sources": [{"source_id": "primary", "paragraph_id": "p1",
+                          "quote": "cyclic voltammetry (CV) was performed."}]},
+            {"id": "n2", "label": "CV", "type": "method",
+             "sources": [{"source_id": "primary", "paragraph_id": "p2",
+                          "quote": "CV curves show two peaks."}]},
+            {"id": "n3", "label": "Pt/C catalyst", "type": "material",
+             "sources": [{"source_id": "primary", "paragraph_id": "p3",
+                          "quote": "The Pt/C catalyst was prepared."}]},
+            {"id": "n4", "label": "Pt/C-catalyst", "type": "material",
+             "sources": [{"source_id": "secondary", "paragraph_id": "p4",
+                          "quote": "A Pt/C-catalyst was used for comparison."}]},
+        ],
+        "edges": [
+            {"id": "e1", "source": "n1", "target": "n3", "relation": "supports",
+             "evidence_strength": "direct",
+             "sources": [{"source_id": "primary", "paragraph_id": "p3", "quote": "q1"}]},
+            {"id": "e2", "source": "n1", "target": "n3", "relation": "contradicts",
+             "evidence_strength": "indirect",
+             "sources": [{"source_id": "secondary", "paragraph_id": "p4", "quote": "q2"}]},
+        ],
+    }
+    mcs = detect_merge_candidates(mg)
+    keys = {mc["norm_key"] for mc in mcs}
+    if "cv" not in keys or "pt c catalyst" not in keys:
+        print("SELF-TEST FAIL: merge candidates not detected: %s" % sorted(keys))
+        ok = False
+    cross = [mc for mc in mcs if mc["norm_key"] == "pt c catalyst"]
+    if not cross or not cross[0]["cross_paper"]:
+        print("SELF-TEST FAIL: cross-paper candidate not flagged")
+        ok = False
+    if not detect_conflicts(mg):
+        print("SELF-TEST FAIL: supports/contradicts conflict not detected")
+        ok = False
+    # page field must warn (JATS paragraph_id discipline; no PDF page numbers)
+    pg = {"nodes": [{"id": "n1", "label": "x", "type": "material",
+                     "sources": [{"source_id": "primary", "paragraph_id": "p1",
+                                  "quote": "q", "page": 1}]}]}
+    _, w = validate_graph(pg)
+    if not any("page" in x for x in w):
+        print("SELF-TEST FAIL: page field should trigger a warning")
+        ok = False
+
     # exports must parse
     with tempfile.NamedTemporaryFile("w", suffix=".graphml", delete=False, encoding="utf-8") as f:
         gml = f.name
@@ -839,6 +986,8 @@ def main():
             "node_count": len(graph.get("nodes") or []),
             "edge_count": len(graph.get("edges") or []),
             "same_label_groups": detect_same_label_groups(graph, build_canonical_index(graph)),
+            "merge_candidates": detect_merge_candidates(graph),
+            "conflicts": detect_conflicts(graph),
         }
         emit(report, args.out)
         return 0 if report["valid"] else 1
