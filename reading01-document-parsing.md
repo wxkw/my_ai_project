@@ -21,7 +21,8 @@ SKILL.md
 
 ```
 SKILL.md                     Skill 本体（触发条件、完整处理流程、输出契约、异常与术语纪律）
-scripts/layout_check.py      确定性版面诊断工具（空文字层/乱码/锚点/串栏/页眉泄漏/断号/题注孤儿/重复块）
+scripts/layout_check.py      确定性版面引擎（check 诊断 / order 阅读顺序+页眉页脚抑制 /
+                             tables 表格重建 / index 公式符号保真+追溯索引）
 scripts/pdf_parse.py         坐标级提取脚本（候选生成器，供 scientific-python 运行）
 scripts/verify_contract.py   result.json 契约验证器
 examples/minimal_example.md  最小调用示例（仅示例，不冒充正式案例结果）
@@ -41,7 +42,11 @@ README.md                    本说明
 
 1. **两级提取**：几何层（文字 + 坐标 bbox + 字号字体）与视觉层（页面渲染图）互为证据。
 2. **阅读顺序重建**：span→行→块三级聚合；用块中点 x 分布找栏间沟槽判栏；通栏块跨页识别；多栏按"栏顶 y 对齐"交错排序；页眉页脚按跨页重复 + 同 y 带分离。
-3. **确定性诊断**：`layout_check.py` 对候选结构核查八类风险——空文字层、乱码、锚点缺失、栏内 y 逆序（串栏）、页眉页脚泄漏、章节断号、题注孤儿、相邻重复块；error 必处置、warning 对照渲染图确认后视需要调参重跑。
+3. **确定性版面引擎**：`layout_check.py` 四个子命令——
+   - `check`：核查空文字层、乱码、锚点缺失、栏内 y 逆序（串栏）、页眉页脚泄漏、章节断号、题注孤儿、相邻重复块、表格合并格存疑、公式符号失真；error 必处置、warning 对照渲染图确认。
+   - `order`：1–4 栏自适应判栏、通栏块识别、栏间交错排序、页眉页脚抑制、跨页续接提示（实际修正阅读顺序，不只是报警）。
+   - `tables`：ragged grid 规整、rowspan/colspan（cell bbox 优先，否则低置信假设）、多层表头、跨页续表拼接、逐格 page/bbox 归属、Markdown 输出。
+   - `index`：乱码/未判读/未闭合上下标报告、公式编号-文本配对、参考文献/脚注索引、每块稳定 anchor id（`p{page}-b{seq}`）、OCR 诚实标注。
 4. **结构拆分**：按编号模式（`1` / `1.1` / `1.1.1`）、字号与加粗识别标题，构建带页码的 outline；参考文献按条目编号边界切分。
 5. **表格重建**：框线 + 文本网格重建二维 grid，处理 `rowspan/colspan`、多层表头、跨页续表，同时输出 Markdown 与结构化 grid。
 6. **公式/符号保真**：原样保留 Unicode 数学符号与上下标；独立公式单独成块并匹配公式编号；重建 LaTeX 时明确标注"推断"。
@@ -72,9 +77,14 @@ README.md                    本说明
    ```bash
    python scripts/layout_check.py check --parse /app/work/raw.json --out /app/work/layout_report.json
    ```
-5. 渲染关键页（正文 150–200 DPI，表格/公式局部 300 DPI）核对栏位与版面。
-6. 重建阅读顺序、章节、表格、公式、图表题注、脚注、参考文献（脚本输出为候选，须核验）。
-7. 生成 `/app/output/result.json`，覆盖 `output_contract` 全部字段 + `case_id`，写清 `status/sources/uncertainty/change_log`。
+5. 确定性重建（输出均为候选，须渲染图核验）：
+   ```bash
+   python scripts/layout_check.py order --parse /app/work/raw.json --out /app/work/ordered.json
+   python scripts/layout_check.py tables --parse /app/work/raw.json --out /app/work/tables.json
+   python scripts/layout_check.py index --parse /app/work/raw.json --out /app/work/index.json
+   ```
+6. 渲染关键页（正文 150–200 DPI，表格/公式局部 300 DPI）核对栏位、阅读顺序、表格结构与公式符号。
+7. 提取/重建章节、图表题注、脚注、参考文献，生成 `/app/output/result.json`，覆盖 `output_contract` 全部字段 + `case_id`，写清 `status/sources/uncertainty/change_log`。
 8. 终检：`python scripts/verify_contract.py --result /app/output/result.json --case /input/case.json` 输出 `PASS`。
 
 ## 输出契约（result.json 字段）
@@ -103,7 +113,7 @@ README.md                    本说明
 
 1. `python scripts/layout_check.py --self-test` 退出码 0。
 2. `python scripts/verify_contract.py --self-test` 退出码 0。
-3. 交付前逐项核对（SKILL.md 第 11 节清单）：阅读顺序对照渲染图、结构完整性、表格行列与合并格、公式/希腊字母/上下标未失真、每个关键结论可指回页码与区块、`output_contract` 全字段覆盖、`verify_contract.py` 终检 PASS。
+3. 交付前逐项核对（SKILL.md 第 11 节清单）：`check` 无 error、`order`/`tables`/`index` 输出对照渲染图、结构完整性、表格行列与合并格、公式/希腊字母/上下标未失真、每个关键结论可指回页码与区块、`output_contract` 全字段覆盖、`verify_contract.py` 终检 PASS。
 
 ## 示意输出
 
@@ -126,6 +136,7 @@ description: 将科研文献 PDF 解析为可复核的结构化结果：按原�
 - 适用：论文、预印本、综述、技术报告、书籍章节等科研 PDF（含扫描版）。
 - 重点能力：① 提得全（正文/图表题注/脚注/参考文献逐字提取，页眉页脚不混入正文）② 排得对（双栏/多栏/跨栏/跨页按版面顺序）③ 拆得清（章节层级、表格行列与单元格归属、公式上下标与希腊字母）④ 核得回（每项指回页码与区块）。
 - 图表与公式按**结构元素**识别与定位，不要求解释其科学含义；公式的语义理解只在任务明确要求时才做。
+- **确定性版面引擎**：`scripts/layout_check.py` 提供四个子命令 `check`（诊断）/`order`（阅读顺序重建+页眉页脚抑制）/`tables`（表格重建）/`index`（公式符号保真+追溯索引），先于渲染图人工核验前自动产出候选结构，把"靠 Agent 自觉"变成"确定性兜底"。
 
 ## 1. 启动：先读输入与契约（每次必做）
 
@@ -167,7 +178,8 @@ description: 将科研文献 PDF 解析为可复核的结构化结果：按原�
    - 跨栏的段首、图、表：若某块明显占据两栏或居中通栏，标记为通栏，避免被切成两半。
 4. **跨页续接**：段落/句子/表格从页底延续到下一页时，合并并在来源中同时标注两页；页尾未完句不做句号补齐。
 5. **页眉页脚分离**：多页同一 y 区、内容重复的块（刊名、页码、DOI、running title）判为页面装饰，单独列入 `page_furniture`，不混入正文。
-6. **自检**：把重建后的前 1–2 页正文与渲染图逐句对照，发现串栏/错行即修正算法参数后重跑。
+6. **确定性重建**：运行 `python scripts/layout_check.py order --parse /app/work/raw.json --out /app/work/ordered.json` 得到候选阅读顺序、每页栏位、页眉页脚清单与跨页续接提示；其输出仍为候选，须按第 11 节对照渲染图确认。
+7. **自检**：把重建后的前 1–2 页正文与渲染图逐句对照，发现串栏/错行即修正算法参数后重跑。
 
 ## 5. 结构拆分：标题 / 作者 / 摘要 / 章节 / 参考文献
 
@@ -184,13 +196,15 @@ description: 将科研文献 PDF 解析为可复核的结构化结果：按原�
 3. **合并单元格**：同一单元格内容跨多行/多列时（框线缺失或内容居中跨越），用框线连通性与对齐关系判定 `rowspan/colspan`；多层表头保留为嵌套结构。
 4. **跨页续表**：识别 `(continued)/续表/Table X (续)`，把后续页的网格拼接到原表，并记录每段来源页码。
 5. **输出形式**：同时产出 Markdown 表格与结构化 grid（`rows×cols`、每个 cell 的文本 + 归属 + 来源页码/区块）。图片型表格（无文字层）走 OCR 后再建 grid。
-6. **核验**：逐格与渲染图对照；行列数与表头层级必须与版面一致。
+6. **确定性重建**：运行 `python scripts/layout_check.py tables --parse /app/work/raw.json --out /app/work/tables.json`，产出规整 grid、rowspan/colspan 假设、多层表头、跨页续表拼接与逐格 `page/bbox` 归属；`spans` 与合并格仍须渲染图确认。
+7. **核验**：逐格与渲染图对照；行列数与表头层级必须与版面一致。
 
 ## 7. 公式与特殊字符保真
 
 - **保真优先**：原样保留 Unicode 数学符号（α β γ δ ∇ ∂ ∑ ∫ ∏ ≈ ≤ ≥ ≠ × · ⊗ ∈ ∪ ∩ √ ± ∝ →），上下标能用 Unicode 保留则保留（如 x²、CO₂），不能则标注 `^{...}`/`_{...}`。
 - **内联 vs 独立公式**：独立公式单独成块并给出**公式编号**（如 `(1)`、`(2.3)`）及其页码；内联公式保留在句子内。
 - **证据**：对每个独立公式，用渲染图裁出其区块作为视觉证据；若重建 LaTeX，明确标注"LaTeX 为推断重建，非原文"。
+- **确定性保真检查**：运行 `python scripts/layout_check.py index --parse /app/work/raw.json --out /app/work/index.json`，产出每块稳定 anchor id（`p{page}-b{seq}`）、公式编号-文本配对、参考文献/脚注索引，并报告乱码、未判读（`[unreadable]`/`□`）、未闭合 `^{...}/_{...}` 等保真问题；OCR 引擎时自动标注 `basis=ocr` 并写入 `uncertainty`。
 - **希腊字母/花体/粗体向量**：不转写错。几何层若给出乱码（如 `α`→`a`），用渲染图或 OCR 校正；校正存疑处写入 `uncertainty`。
 - **特殊字体/生僻字**：必要时用 `font-discovery` 确认字体；无法判读的字以 `□` 或 `[unreadable]` 标注，绝不猜字。
 
@@ -250,6 +264,7 @@ description: 将科研文献 PDF 解析为可复核的结构化结果：按原�
 - [ ] 表格：行列、合并格、多层表头与版面一致；跨页表已拼接并标来源页。
 - [ ] 公式/符号：希腊字母、上下标、特殊符号未失真；乱码已标注或修正为推断。
 - [ ] 指回：每个关键结论有页码 + 区块；读不出的部分如实标注。
+- [ ] 确定性引擎已跑：`check` 无 error、`order`/`tables`/`index` 输出已对照渲染图确认。
 - [ ] `output_contract` 字段全部覆盖，`case_id` 正确。
 - [ ] 终检：`python scripts/verify_contract.py --result /app/output/result.json --case /input/case.json` 输出 `PASS`（退出码 0）。
 
@@ -279,7 +294,12 @@ description: 将科研文献 PDF 解析为可复核的结构化结果：按原�
 ## 15. 复用脚本
 
 - `scripts/pdf_parse.py`：用 `scientific-python` 运行，产出带坐标的块、阅读顺序、章节、表格候选、公式候选、页眉页脚候选。**首选可用时运行**；其输出为候选，须按第 4–11 节用渲染图核验。
-- `scripts/layout_check.py`：确定性版面诊断（空文字层/乱码/锚点缺失/栏内 y 逆序串栏/页眉页脚泄漏/章节断号/题注孤儿/相邻重复块），对 `pdf_parse.py` 候选输出逐项核查并给出带页码/bbox 的 error/warning 报告；error 必处置、warning 逐条对照渲染图确认。交付自检 `--self-test` 退出码 0。
+- `scripts/layout_check.py`：确定性版面引擎（零第三方依赖），四个子命令：
+  - `check`  — 诊断：空文字层/乱码/锚点缺失/栏内 y 逆序串栏/页眉页脚泄漏/章节断号/题注孤儿/相邻重复块/表格合并格存疑/公式符号失真；error 必处置、warning 逐条对照渲染图确认。
+  - `order`  — 阅读顺序重建 + 页眉页脚抑制（1–4 栏自适应判栏、通栏块、栏间交错排序、跨页续接提示）。
+  - `tables` — 复杂表格重建（ragged grid 规整、rowspan/colspan、多层表头、跨页续表、逐格 page/bbox 归属、Markdown）。
+  - `index`  — 公式/符号保真 + 可复核追溯索引（乱码/未判读/未闭合上下标、公式编号-文本配对、参考文献/脚注索引、每块稳定 anchor id、OCR 诚实标注）。
+  交付自检 `python scripts/layout_check.py --self-test` 退出码 0；各子命令用法见 `python scripts/layout_check.py --help`。
 - `scripts/verify_contract.py`：result.json 契约验证（终检用）。
 - 路径解析：本 Skill 目录为基准，脚本位于 `<skill_dir>/scripts/`；若运行时工作目录不是 Skill 目录，先根据 `SKILL.md` 所在位置拼接绝对路径。
 - 运行示例见 `README.md`；`examples/minimal_example.md` 为示意输出（**仅示例，不冒充正式案例结果**）。
@@ -290,9 +310,12 @@ description: 将科研文献 PDF 解析为可复核的结构化结果：按原�
 2. 判型 → 选管线（文字层 or OCR）。
 3. 几何提取（`pdf_parse.py` 或 `pdf-text-tool` 带坐标）。
 4. 确定性诊断：`python scripts/layout_check.py check --parse /app/work/raw.json --out /app/work/layout_report.json`，按 error/warning 处置并视需要调参重跑。
-5. 渲染关键页核验版面 → 重建阅读顺序与章节结构。
-6. 提取/重建表格、公式、图表题注、脚注、参考文献。
-7. 生成 `result.json`（覆盖 `output_contract` + `case_id`），写 `/app/output/`。
+5. 确定性重建（三个子命令，输出均为候选）：
+   - `python scripts/layout_check.py order --parse /app/work/raw.json --out /app/work/ordered.json`
+   - `python scripts/layout_check.py tables --parse /app/work/raw.json --out /app/work/tables.json`
+   - `python scripts/layout_check.py index --parse /app/work/raw.json --out /app/work/index.json`
+6. 渲染关键页核验版面 → 用 `order` 结果核对阅读顺序，用 `tables` 结果核对表格结构与合并格，用 `index` 结果核对公式符号与逐块指回。
+7. 提取/重建章节层级、图表题注、脚注、参考文献，生成 `result.json`（覆盖 `output_contract` + `case_id`），写 `/app/output/`。
 8. 自检清单核对 → 补 `sources`/`uncertainty`/`change_log` → 落盘。
 9. **终检**：`python scripts/verify_contract.py --result /app/output/result.json --case /input/case.json`，确认 `PASS`（退出码 0）后再结束。
 
@@ -321,13 +344,16 @@ description: 将科研文献 PDF 解析为可复核的结构化结果：按原�
 python scripts/pdf_parse.py /input/example.pdf --out /app/work/raw.json
 ```
 
-## 3. 确定性版面诊断
+## 3. 确定性版面诊断与重建
 
 ```bash
 python scripts/layout_check.py check --parse /app/work/raw.json --out /app/work/layout_report.json
+python scripts/layout_check.py order --parse /app/work/raw.json --out /app/work/ordered.json
+python scripts/layout_check.py tables --parse /app/work/raw.json --out /app/work/tables.json
+python scripts/layout_check.py index --parse /app/work/raw.json --out /app/work/index.json
 ```
 
-示意诊断结论：`ok: true`（无 error），或发现 `ORDER_SUSPECT`/`FURNITURE_LEAK` 等 warning 时按 SKILL.md 第 15 节处置规则修正后重跑。
+示意诊断结论：`check` 报告 `ok: true`（无 error），或发现 `ORDER_SUSPECT`/`FURNITURE_LEAK` 等 warning 时按 SKILL.md 第 15 节处置规则修正后重跑；`order`/`tables`/`index` 输出为候选结构，须对照渲染图确认。
 
 ## 4. 终检
 
@@ -372,38 +398,38 @@ python scripts/verify_contract.py --result /app/output/result.json --case /input
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-layout_check.py -- 科研 PDF 解析产物的确定性版面诊断工具（零第三方依赖）。
+layout_check.py -- 科研 PDF 解析版面引擎（确定性诊断 + 阅读顺序重建 + 表格重建 +
+公式/符号保真 + 可复核追溯索引，零第三方依赖）。
 
-本工具不解析 PDF，只做「诊断」：对坐标级解析候选（pdf_parse.py 的输出，
-或任何符合同构 schema 的解析产物 JSON）逐项核查版面与结构风险，给出带
-页码/bbox 锚点的 error/warning 报告，供 Agent 决定修正参数重跑或如实标注：
+本工具不解析 PDF，只消费坐标级解析候选（scripts/pdf_parse.py 的输出，或任何
+符合同构 schema 的 JSON），提供四类能力：
 
-  1. 空文字层      —— 判定扫描件/无文字层，应改走 OCR 管线（error）
-  2. 乱码          —— U+FFFD 或典型编码错乱残留（error，逐条锚点）
-  3. 锚点完整性    —— 每个块必须带 page + 4 元 bbox，否则不可指回（error）
-  4. 阅读顺序      —— 双栏页面同栏内 y 逆序 = 疑似串栏/错行（warning）
-  5. 页眉页脚泄漏  —— 跨页同 y 带重复文本却标为正文（warning）
-  6. 章节编号断号  —— outline 出现 1.2 而无 1.1（warning）
-  7. 题注孤儿      —— Table/Figure N 题注找不到对应表格/图（warning）
-  8. 相邻重复块    —— 同页相邻块文本完全相同（疑似拼接错误，warning）
+  check   版面与结构诊断：空文字层/乱码/锚点缺失/栏内 y 逆序（串栏）/页眉页脚泄漏/
+          章节断号/题注孤儿/相邻重复块/表格合并格存疑/公式符号失真（error 必处置，
+          warning 逐条对照渲染图确认）。
+  order   阅读顺序重建：1–4 栏自适应判栏、通栏块识别、栏间交错排序、页眉页脚抑制、
+          跨页续接提示（实际修正，不只是报警）。
+  tables  复杂表格重建：ragged grid 规整、rowspan/colspan（cell bbox 优先，否则低置信
+          假设）、多层表头、跨页续表拼接、单元格逐格 page/bbox 归属、Markdown 输出。
+  index   公式/符号保真 + 追溯索引：乱码/未判读/未闭合上下标、公式编号-文本配对、
+          参考文献/脚注索引、每块稳定 anchor id（p{page}-b{seq}）、OCR 诚实标注。
 
-输入 JSON 约定（UTF-8，兼容 scripts/pdf_parse.py 的输出）：
-
-  parse.json:
-    { "meta":  {"pages": 12, "engine": "...", "page_width": 612, "page_height": 792},
-      "blocks": [ {"text": "...", "page": 0, "bbox": [x0,y0,x1,y1],
-                   "size": 10.0, "flags": [], "kind": "body", "math_heavy": false} ],
-      "structure": { "outline": [...], "captions": [...], "tables": [...],
-                     "figures": [...], "page_furniture": [...] } }
-
-外部工具探测：本工具不依赖 pdftotext/tesseract，但报告 environment 字段
-如实标注两者可用性（shutil.which 探测，缺失不报错、不崩溃）。
+输入 JSON 约定（UTF-8，兼容 scripts/pdf_parse.py 输出；cells 为可选增强）：
+  { "meta": {"pages": N, "engine": "...", "page_width": W, "page_height": H},
+    "blocks": [ {"text","page","bbox":[x0,y0,x1,y1],"size","flags","kind","math_heavy","basis"?} ],
+    "cells":  [ {"text","page","bbox":[x0,y0,x1,y1]} ],   // 可选：word/cell 级
+    "structure": { "outline","captions","tables","figures","equations","page_furniture" } }
 
 用法：
-  python layout_check.py check --parse raw.json [--out report.json]
+  python layout_check.py check  --parse raw.json [--out report.json]
+  python layout_check.py order  --parse raw.json [--out ordered.json]
+  python layout_check.py tables --parse raw.json [--out tables.json]
+  python layout_check.py index  --parse raw.json [--out index.json]
   python layout_check.py --self-test
 
-退出码：0=通过（含仅警告），1=存在 error 级问题，2=用法/输入错误，3=自检失败。
+退出码：
+  check  0=通过（含仅警告），1=存在 error 级问题，2=用法/输入错误，3=自检失败
+  order/tables/index  0=通过，1=空文字层（应走 OCR），2=用法/输入错误，3=自检失败
 """
 import argparse
 import json
@@ -417,10 +443,25 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
-_MOJIBAKE_RE = re.compile(r"�|Ã[\x80-\xbf]|â€[œœ\x80-\xbf]|ð[\x80-\xbf]")
+# ----------------------------------------------------------------------
+# 常量与通用工具
+# ----------------------------------------------------------------------
+_MOJIBAKE_RE = re.compile(r"�|Ã[\x80-\xbf]|â€[\x80-\xbf]|ð[\x80-\xbf]")
+_UNREADABLE_RE = re.compile(r"\[unreadable\]|□|\ufffd")
+_UNCLOSED_RE = re.compile(r"\^\{[^}]*$|_\{[^}]*$")
 _CAPTION_RE = re.compile(r"^\s*(Figure|Table|Scheme|Fig\.?)\s*(\d+)", re.IGNORECASE)
 _HEAD_NUM_RE = re.compile(r"^\s*(\d{1,2}(?:\.\d{1,2}){0,4})\.?\s")
 _TERMINAL_PUNCT = "。．.!！?？;；:：\"\u201d\u2019)]}%"
+_TERMINAL = "。．.!！?？;；:：…)]}%\u201d\u2019\"'"
+_PAGENUM_RE = re.compile(r"^\s*[ivxlcdmIVXLCDM0-9]{1,5}\s*$")
+_EQNUM_RE = re.compile(r"^\s*[\(\[]\s*(\d{1,3}(?:\.\d{1,3})?[a-z]?)\s*[\)\]]\s*$")
+_REF_RE = re.compile(r"^\s*\[(\d{1,3})\]\s")
+_AUTHYEAR_RE = re.compile(r"^\s*[A-Z][A-Za-z'\-]+(?:,\s+[A-Z]\.)?(?:\s+et\s+al\.?)?\s*[\(\（]\s*(19|20)\d{2}[a-z]?\s*[\)\）]")
+_GREEK = "αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ"
+_SUPER_SUB = "⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ⁺⁻⁽⁾₀₁₂₃₄₅₆₇₈₉₊₋₍₎"
+_MATH_SYMBOLS = "+-=*/<>≤≥≈≠±×·∑∫∏∇∂√∞→←↔⇒⇔∈∉⊂⊃∪∩⊗⊕"
+_CONT_RE = re.compile(r"(?:\(continued\)|续表|\(续\)|\(cont\.?\))\s*$", re.IGNORECASE)
+_NUM_RE = re.compile(r"^(Table|Tab\.?|表)\s*(\d+)", re.IGNORECASE)
 
 
 def load_json_file(path):
@@ -440,18 +481,39 @@ def _blocks(doc):
     return bs if isinstance(bs, list) else []
 
 
-def _bbox(block):
-    bb = block.get("bbox")
+def _bbox(b):
+    bb = b.get("bbox")
     if isinstance(bb, list) and len(bb) == 4 and all(
             isinstance(v, (int, float)) for v in bb):
         return [float(v) for v in bb]
     return None
 
 
-def _anchor(block):
-    return {"page": block.get("page"), "bbox": block.get("bbox"),
-            "text": (block.get("text") or "")[:60]}
+def _mid_x(b):
+    bb = _bbox(b)
+    return 0.5 * (bb[0] + bb[2]) if bb else None
 
+
+def _anchor(b):
+    return {"page": b.get("page"), "bbox": b.get("bbox"),
+            "text": (b.get("text") or "")[:60]}
+
+
+def _is_span(b, page_w):
+    bb = _bbox(b)
+    return bool(bb and (bb[2] - bb[0]) > 0.72 * page_w)
+
+
+def _mkdir_local(name):
+    import os
+    path = os.path.join(os.getcwd(), name)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+# ----------------------------------------------------------------------
+# check：确定性诊断
+# ----------------------------------------------------------------------
 
 def check_empty_text_layer(doc, errors):
     blocks = [b for b in _blocks(doc) if (b.get("text") or "").strip()]
@@ -497,7 +559,6 @@ def check_anchor_integrity(doc, errors):
 
 
 def _page_columns(blocks, page_w):
-    """Detect one/two columns from mid-x distribution of non-spanning blocks."""
     cand = [b for b in blocks
             if _bbox(b) and (b["bbox"][2] - b["bbox"][0]) < 0.72 * page_w
             and (b["bbox"][2] - b["bbox"][0]) > 0.04 * page_w]
@@ -522,12 +583,12 @@ def check_reading_order(doc, warnings):
     for page, pbs in sorted(by_page.items()):
         gutter = _page_columns(pbs, page_w)
         if gutter is None:
-            continue  # 单栏页不做栏序诊断
+            continue
         last_y = {}
-        for b in pbs:  # 按产物给定的输出顺序
+        for b in pbs:
             x0, y0, x1, y1 = _bbox(b)
             if (x1 - x0) > 0.85 * page_w:
-                continue  # 通栏块
+                continue
             col = 0 if 0.5 * (x0 + x1) < gutter else 1
             prev = last_y.get(col)
             if prev is not None and y0 < prev - 2.0:
@@ -597,8 +658,7 @@ def check_caption_orphans(doc, warnings):
     captions = structure.get("captions") or []
     tables = structure.get("tables") or []
     figures = structure.get("figures") or []
-    haystack = json.dumps({"tables": tables, "figures": figures},
-                          ensure_ascii=False)
+    haystack = json.dumps({"tables": tables, "figures": figures}, ensure_ascii=False)
     for c in captions:
         t = c.get("text") or ""
         m = _CAPTION_RE.match(t.strip())
@@ -626,6 +686,42 @@ def check_duplicate_blocks(doc, warnings):
         prev = t or prev
 
 
+def check_table_spans(doc, warnings):
+    tables = (doc.get("structure") or {}).get("tables") or []
+    if not tables:
+        return
+    recon = rebuild_tables(doc)
+    for t in recon.get("tables") or []:
+        if not t.get("header_rows"):
+            warnings.append({
+                "code": "TABLE_NO_HEADER",
+                "message": "表格 %s 未识别出表头行，须对照渲染图确认表头层级。" % t.get("id"),
+                "anchor": {"page": t.get("page"), "text": t.get("id")},
+            })
+        for s in t.get("spans") or []:
+            if s.get("confidence") == "low":
+                warnings.append({
+                    "code": "TABLE_SPAN_LOW_CONF",
+                    "message": "表格 %s 第 %d 行合并格为低置信假设，须对照渲染图框线确认。" % (
+                        t.get("id"), s.get("row") + 1),
+                    "anchor": {"page": t.get("page"), "text": (s.get("text") or "")[:40]},
+                })
+
+
+def check_formula_fidelity(doc, errors, warnings):
+    idx = build_index(doc)
+    for f in idx.get("fidelity_report") or []:
+        item = {
+            "code": f.get("code"),
+            "message": f.get("message"),
+            "anchor": f.get("anchor"),
+        }
+        if f.get("severity") == "error":
+            errors.append(item)
+        else:
+            warnings.append(item)
+
+
 def diagnose(doc):
     errors, warnings = [], []
     n_blocks = check_empty_text_layer(doc, errors)
@@ -637,6 +733,8 @@ def diagnose(doc):
         check_heading_gaps(doc, warnings)
         check_caption_orphans(doc, warnings)
         check_duplicate_blocks(doc, warnings)
+        check_table_spans(doc, warnings)
+        check_formula_fidelity(doc, errors, warnings)
     summary = {
         "blocks": len(_blocks(doc)),
         "error_count": len(errors),
@@ -659,40 +757,602 @@ def build_report(doc):
     }
 
 
-def _mkdir_local(name):
-    """Create a scratch dir in the current working directory (fallback)."""
-    import os
-    path = os.path.join(os.getcwd(), name)
-    os.makedirs(path, exist_ok=True)
-    return path
+# ----------------------------------------------------------------------
+# order：阅读顺序重建
+# ----------------------------------------------------------------------
 
+def detect_columns(blocks, page_w):
+    cand = [b for b in blocks
+            if _bbox(b) and 0.04 * page_w < (b["bbox"][2] - b["bbox"][0]) < 0.72 * page_w]
+    if len(cand) < 3:
+        return [{"x0": 0.0, "x1": float(page_w), "center": 0.5 * float(page_w), "index": 0}]
+    xs = sorted(_mid_x(b) for b in cand)
+    gap_thresh = max(14.0, 0.035 * page_w)
+    clusters = [[xs[0]]]
+    for x in xs[1:]:
+        if x - clusters[-1][-1] > gap_thresh:
+            clusters.append([x])
+        else:
+            clusters[-1].append(x)
+    merged = [clusters[0]]
+    for c in clusters[1:]:
+        prev_c = sum(merged[-1]) / len(merged[-1])
+        cur_c = sum(c) / len(c)
+        if abs(cur_c - prev_c) < 0.08 * page_w:
+            merged[-1].extend(c)
+        else:
+            merged.append(c)
+    centers = sorted(sum(c) / len(c) for c in merged)
+    cols = []
+    for i, c in enumerate(centers):
+        left = centers[i - 1] + (c - centers[i - 1]) / 2 if i > 0 else 0.0
+        right = centers[i + 1] - (centers[i + 1] - c) / 2 if i + 1 < len(centers) else float(page_w)
+        cols.append({"x0": left, "x1": right, "center": c, "index": i})
+    return cols
+
+
+def assign_column(b, cols):
+    cx = _mid_x(b)
+    if cx is None:
+        return 0
+    best, bestd = 0, 1e18
+    for c in cols:
+        d = abs(cx - c["center"])
+        if d < bestd:
+            bestd, best = d, c["index"]
+    return best
+
+
+def reorder_page(blocks, page_w):
+    blocks = [dict(b) for b in blocks]
+    cols = detect_columns(blocks, page_w)
+    single = len(cols) == 1
+    for b in blocks:
+        b["_col"] = 0 if single else assign_column(b, cols)
+        b["_span"] = _is_span(b, page_w)
+    if single:
+        ordered = sorted(blocks, key=lambda b: (b["bbox"][1], b["bbox"][0]))
+        for i, b in enumerate(ordered):
+            b["_role"] = "body"
+            b["_seq"] = i
+        return ordered, cols
+
+    full = [b for b in blocks if b["_span"]]
+    colb = [b for b in blocks if not b["_span"]]
+    top_col_y = min((b["bbox"][1] for b in colb), default=float("inf"))
+    header_full = [b for b in full if b["bbox"][3] <= top_col_y + 6.0]
+    body_full = [b for b in full if b not in header_full]
+    buckets = {i: sorted([b for b in colb if b["_col"] == i],
+                         key=lambda b: (b["bbox"][1], b["bbox"][0]))
+               for i in range(len(cols))}
+    ordered = sorted(header_full, key=lambda b: b["bbox"][1])
+    for b in ordered:
+        b["_role"] = "header_full"
+    while any(buckets.values()):
+        nxt = min((buckets[i][0]["bbox"][1], i) for i in buckets if buckets[i])
+        _, i = nxt
+        b = buckets[i].pop(0)
+        b["_role"] = "column"
+        ordered.append(b)
+    tail = sorted(body_full, key=lambda b: b["bbox"][1])
+    for b in tail:
+        b["_role"] = "body_full"
+    ordered.extend(tail)
+    for i, b in enumerate(ordered):
+        b["_seq"] = i
+    return ordered, cols
+
+
+def _zone(y, page_h):
+    if y < 0.12 * page_h:
+        return "top"
+    if y > 0.88 * page_h:
+        return "bottom"
+    return "middle"
+
+
+def suppress_furniture(all_blocks, page_h):
+    from collections import defaultdict
+    seen = defaultdict(list)
+    for b in all_blocks:
+        bb = _bbox(b)
+        if not bb:
+            continue
+        norm = re.sub(r"\d+", "#", (b.get("text") or "").strip().lower())
+        if len(norm) < 2:
+            continue
+        zone = _zone(bb[1], page_h)
+        if zone in ("top", "bottom"):
+            seen[(zone, norm)].append(b)
+    furniture_ids = set()
+    for (zone, norm), bs in seen.items():
+        pages = set(b["page"] for b in bs)
+        if len(pages) >= 2:
+            for b in bs:
+                furniture_ids.add(id(b))
+    for b in all_blocks:
+        bb = _bbox(b)
+        if not bb:
+            continue
+        text = (b.get("text") or "").strip()
+        if _PAGENUM_RE.match(text) and _zone(bb[1], page_h) in ("top", "bottom"):
+            furniture_ids.add(id(b))
+    furniture = [b for b in all_blocks if id(b) in furniture_ids]
+    body = [b for b in all_blocks if id(b) not in furniture_ids]
+    return body, furniture
+
+
+def cross_page_hints(ordered_blocks):
+    by_page = {}
+    for b in ordered_blocks:
+        if b.get("_role") in ("body", "column", "body_full", "header_full"):
+            by_page.setdefault(b["page"], []).append(b)
+    hints = []
+    pages = sorted(by_page)
+    for i in range(len(pages) - 1):
+        p, q = pages[i], pages[i + 1]
+        if not by_page[p] or not by_page[q]:
+            continue
+        last = by_page[p][-1]
+        first = by_page[q][0]
+        lt = (last.get("text") or "").strip()
+        ft = (first.get("text") or "").strip()
+        if not lt or not ft:
+            continue
+        if lt[-1] not in _TERMINAL and ft[:1].islower():
+            hints.append({
+                "from_page": last["page"], "to_page": first["page"],
+                "from_text": lt[-40:], "to_text": ft[:40],
+                "note": "页尾未完句 + 下一页小写开头：疑似段落/句子跨页续接，须合并并双页标注来源。",
+            })
+    return hints
+
+
+def build_order(doc):
+    meta = doc.get("meta") or {}
+    blocks = _blocks(doc)
+    page_w = float(meta.get("page_width") or 0) or 612.0
+    page_h = float(meta.get("page_height") or 0) or 792.0
+    pages = sorted(set(b["page"] for b in blocks if isinstance(b.get("page"), int)))
+    page_ordered = {}
+    page_cols = {}
+    for p in pages:
+        pbl = [b for b in blocks if b["page"] == p]
+        ordered, cols = reorder_page(pbl, page_w)
+        page_ordered[p] = ordered
+        page_cols[p] = cols
+    flat = [b for p in pages for b in page_ordered[p]]
+    body_flat, furniture_flat = suppress_furniture(flat, page_h)
+    body_by_page = {}
+    for b in body_flat:
+        body_by_page.setdefault(b["page"], []).append(b)
+    furn_by_page = {}
+    for b in furniture_flat:
+        b = dict(b)
+        b["_role"] = "page_furniture"
+        b["kind"] = "page_furniture"
+        furn_by_page.setdefault(b["page"], []).append(b)
+    ordered_blocks = []
+    for p in pages:
+        for i, b in enumerate(body_by_page.get(p, [])):
+            b = dict(b)
+            b["_page_seq"] = i
+            ordered_blocks.append(b)
+    furniture_blocks = []
+    for p in pages:
+        furniture_blocks.extend(furn_by_page.get(p, []))
+    return {
+        "tool": "layout_check",
+        "stage": "order",
+        "meta": {"pages": len(pages), "page_width": page_w, "page_height": page_h},
+        "page_columns": {str(p): page_cols[p] for p in pages},
+        "reading_order": [{
+            "page": b["page"], "seq": b.get("_page_seq"),
+            "role": b.get("_role"), "col": b.get("_col"),
+            "text": b.get("text"), "bbox": b.get("bbox"),
+            "kind": b.get("kind"), "flags": b.get("flags", []),
+        } for b in ordered_blocks],
+        "page_furniture": [{
+            "page": b["page"], "text": b.get("text"), "bbox": b.get("bbox"),
+            "kind": "page_furniture",
+        } for b in furniture_blocks],
+        "cross_page_hints": cross_page_hints(ordered_blocks),
+        "note": "候选重建顺序，仍需与渲染图逐句对照确认；跨页续接仅提示不擅自拼接。",
+    }
+
+
+# ----------------------------------------------------------------------
+# tables：表格重建
+# ----------------------------------------------------------------------
+
+def _str_cell(c):
+    return "" if c is None else str(c).strip()
+
+
+def normalize_grid(rows):
+    rows = [[_str_cell(c) for c in (r or [])] for r in rows]
+    rows = [r for r in rows if any(x for x in r)]
+    cols = max((len(r) for r in rows), default=0)
+    grid = [r + [""] * (cols - len(r)) for r in rows]
+    return grid, cols
+
+
+def _table_base_id(tid):
+    return _CONT_RE.sub("", (tid or "").strip()).strip()
+
+
+def _header_signature(grid):
+    if not grid:
+        return ""
+    return "|".join(_str_cell(c) for c in grid[0][:8]).lower()
+
+
+def infer_spans_from_grid(grid, cols):
+    spans = []
+    for ri, row in enumerate(grid):
+        nonempty = [c for c in row if c]
+        if 0 < len(nonempty) < cols:
+            first = next((ci for ci, c in enumerate(row) if c), None)
+            if first is not None:
+                spans.append({"row": ri, "col": first, "rowspan": 1,
+                              "colspan": cols - first, "text": row[first],
+                              "confidence": "low", "basis": "grid_ragged_hypothesis"})
+    for ri, row in enumerate(grid):
+        for ci, c in enumerate(row):
+            if not c and ri > 0:
+                spans.append({"row": ri, "col": ci, "rowspan": 1, "colspan": 1,
+                              "text": "", "confidence": "low",
+                              "basis": "empty_cell_hypothesis"})
+    return spans
+
+
+def _in_bbox(x, y, bb, tol=4.0):
+    return (bb[0] - tol) <= x <= (bb[2] + tol) and (bb[1] - tol) <= y <= (bb[3] + tol)
+
+
+def reconstruct_from_cells(cells, page, table_bbox):
+    cells = [c for c in cells if c.get("page") == page and _bbox(c)]
+    if table_bbox is not None:
+        tb = [float(v) for v in table_bbox]
+        cells = [c for c in cells
+                 if _in_bbox(0.5 * (_bbox(c)[0] + _bbox(c)[2]),
+                             0.5 * (_bbox(c)[1] + _bbox(c)[3]), tb)]
+    if len(cells) < 2:
+        return None, None, None
+    heights = sorted(_bbox(c)[3] - _bbox(c)[1] for c in cells)
+    med_h = heights[len(heights) // 2] if heights else 10.0
+    y_tol = max(2.0, 0.6 * med_h)
+    cells = sorted(cells, key=lambda c: (0.5 * (_bbox(c)[1] + _bbox(c)[3]), _bbox(c)[0]))
+    rows = []
+    for c in cells:
+        cy = 0.5 * (_bbox(c)[1] + _bbox(c)[3])
+        placed = False
+        for r in reversed(rows[-8:]):
+            ry = 0.5 * (_bbox(r[-1])[1] + _bbox(r[-1])[3])
+            if abs(cy - ry) <= y_tol:
+                r.append(c)
+                placed = True
+                break
+        if not placed:
+            rows.append([c])
+    rows = [sorted(r, key=lambda c: _bbox(c)[0]) for r in rows]
+    rows.sort(key=lambda r: 0.5 * (_bbox(r[0])[1] + _bbox(r[0])[3]))
+    xs = sorted(_bbox(c)[0] for c in cells)
+    gap = max(6.0, 0.35 * med_h)
+    clusters = [[xs[0]]]
+    for x in xs[1:]:
+        if x - clusters[-1][-1] > gap:
+            clusters.append([x])
+        else:
+            clusters[-1].append(x)
+    col_x0 = sorted(sum(cl) / len(cl) for cl in clusters)
+    col_bounds = []
+    for i, cx in enumerate(col_x0):
+        left = col_x0[i - 1] + (cx - col_x0[i - 1]) / 2 if i > 0 else None
+        right = col_x0[i + 1] - (col_x0[i + 1] - cx) / 2 if i + 1 < len(col_x0) else None
+        col_bounds.append((left, right))
+    grid = []
+    cell_bboxes = {}
+    spans = []
+    for ri, r in enumerate(rows):
+        row_cells = [""] * len(col_x0)
+        for c in r:
+            bb = _bbox(c)
+            ci = min(range(len(col_x0)), key=lambda i: abs(bb[0] - col_x0[i]))
+            row_cells[ci] = _str_cell(c.get("text"))
+            cell_bboxes["r%dc%d" % (ri, ci)] = {
+                "page": page, "bbox": bb, "text": _str_cell(c.get("text")), "basis": "cell_bbox",
+            }
+            if ci + 1 < len(col_bounds) and col_bounds[ci + 1][0] is not None:
+                if bb[2] > col_bounds[ci + 1][0] + max(2.0, 0.2 * med_h):
+                    spans.append({"row": ri, "col": ci, "rowspan": 1, "colspan": 2,
+                                  "text": _str_cell(c.get("text")),
+                                  "confidence": "medium", "basis": "cell_bbox_colspan"})
+            if ri + 1 < len(rows):
+                ny = 0.5 * (_bbox(rows[ri + 1][0])[1] + _bbox(rows[ri + 1][0])[3])
+                if bb[3] > ny + max(1.0, 0.2 * med_h):
+                    spans.append({"row": ri, "col": ci, "rowspan": 2, "colspan": 1,
+                                  "text": _str_cell(c.get("text")),
+                                  "confidence": "medium", "basis": "cell_bbox_rowspan"})
+        grid.append(row_cells)
+    return grid, spans, cell_bboxes
+
+
+def detect_header_rows(grid):
+    header = []
+    for ri, row in enumerate(grid):
+        nonempty = [c for c in row if c]
+        if not nonempty:
+            break
+        has_text = any(re.search(r"[A-Za-z\u4e00-\u9fff]", c) for c in nonempty)
+        all_short = all(len(c) < 40 for c in nonempty)
+        if all_short and has_text:
+            header.append(ri)
+            continue
+        break
+    return header
+
+
+def grid_to_markdown(grid):
+    if not grid:
+        return ""
+    width = max(len(r) for r in grid)
+    lines = []
+    for ri, row in enumerate(grid):
+        row = list(row) + [""] * (width - len(row))
+        lines.append("| " + " | ".join(_escape_md(c) for c in row) + " |")
+        if ri == 0:
+            lines.append("|" + "|".join(["---"] * width) + "|")
+    return "\n".join(lines)
+
+
+def _escape_md(s):
+    return (s or "").replace("|", "\\|").replace("\n", " ")
+
+
+def rebuild_tables(doc):
+    structure = doc.get("structure") or {}
+    tables = structure.get("tables") or []
+    blocks = doc.get("blocks") or []
+    cells = doc.get("cells") or []
+    out_tables = []
+    for ti, tab in enumerate(tables):
+        if not isinstance(tab, dict):
+            continue
+        raw_rows = tab.get("cells") or tab.get("grid") or []
+        page = tab.get("page")
+        bbox = tab.get("bbox")
+        source = tab.get("source") or "engine"
+        grid, spans, cell_bboxes = None, [], {}
+        if cells:
+            grid, spans, cell_bboxes = reconstruct_from_cells(cells, page, bbox)
+        if grid is None:
+            grid, cols = normalize_grid(raw_rows)
+            spans = infer_spans_from_grid(grid, cols)
+        else:
+            cols = max(len(r) for r in grid) if grid else 0
+        header_rows = detect_header_rows(grid)
+        base_id = _table_base_id(tab.get("id") or ("Table %d" % (ti + 1)))
+        m = _NUM_RE.match(base_id)
+        num = m.group(2) if m else str(ti + 1)
+        cell_sources = {}
+        for ri, row in enumerate(grid):
+            for ci, val in enumerate(row):
+                key = "r%dc%d" % (ri, ci)
+                if cell_bboxes and key in cell_bboxes:
+                    cell_sources[key] = cell_bboxes[key]
+                else:
+                    cell_sources[key] = {
+                        "page": page, "bbox": bbox, "text": _str_cell(val),
+                        "basis": source, "note": "逻辑单元格：表级 bbox，逐格框线需渲染图确认",
+                    }
+        out_tables.append({
+            "id": "Table %s" % num, "base_id": base_id, "page": page,
+            "source_pages": [page], "rows": len(grid), "cols": cols,
+            "header_rows": header_rows, "grid": grid,
+            "markdown": grid_to_markdown(grid), "spans": spans,
+            "cell_sources": cell_sources, "continued": False, "source": source,
+        })
+    merged = []
+    consumed = set()
+    for i, t in enumerate(out_tables):
+        if i in consumed:
+            continue
+        group = [t]
+        for j in range(i + 1, len(out_tables)):
+            if j in consumed:
+                continue
+            u = out_tables[j]
+            same_base = t["base_id"] == u["base_id"]
+            cont_mark = bool(_CONT_RE.search(u.get("id", ""))) or bool(_CONT_RE.search(t.get("id", "")))
+            same_header = t["header_rows"] and u["header_rows"] and (
+                _header_signature(t["grid"]) == _header_signature(u["grid"]))
+            if same_base and (cont_mark or (same_header and u["page"] != t["page"])):
+                group.append(u)
+                consumed.add(j)
+        if len(group) > 1:
+            t = dict(group[0])
+            t["continued"] = True
+            t["source_pages"] = sorted(set(x["page"] for x in group))
+            extra = []
+            for u in group[1:]:
+                skip = 0
+                if t["header_rows"] and u["header_rows"] and (
+                        _header_signature(u["grid"]) == _header_signature(t["grid"])):
+                    skip = len(u["header_rows"])
+                extra.extend(u["grid"][skip:])
+            t["grid"] = t["grid"] + extra
+            t["rows"] = len(t["grid"])
+            t["markdown"] = grid_to_markdown(t["grid"])
+            t["note"] = "跨页续表已拼接；每段来源页见 source_pages，逐格框线需渲染图复核。"
+        merged.append(t)
+    return {
+        "tool": "layout_check",
+        "stage": "tables",
+        "tables": merged,
+        "issues": [],
+        "note": "表格结构为候选重建：spans/合并格需对照渲染图确认；图片型表格走 OCR 后回灌同管线。",
+    }
+
+
+# ----------------------------------------------------------------------
+# index：公式/符号保真 + 追溯索引
+# ----------------------------------------------------------------------
+
+def _symbol_stats(text):
+    return {
+        "greek_count": sum(1 for ch in text if ch in _GREEK),
+        "super_sub_count": sum(1 for ch in text if ch in _SUPER_SUB),
+        "math_symbol_count": sum(1 for ch in text if ch in _MATH_SYMBOLS),
+        "has_caret_brace": bool(re.search(r"\^\{[^}]+\}", text)),
+        "has_underscore_brace": bool(re.search(r"_\{[^}]+\}", text)),
+    }
+
+
+def build_index(doc):
+    meta = doc.get("meta") or {}
+    blocks = _blocks(doc)
+    structure = doc.get("structure") or {}
+    engine = str(meta.get("engine") or "").lower()
+    ocr_mode = "ocr" in engine
+    blocks_index = []
+    page_index = {}
+    fidelity = []
+    for seq, b in enumerate(blocks):
+        text = b.get("text") or ""
+        bb = _bbox(b)
+        page = b.get("page")
+        pid = "p%02d" % (page + 1) if isinstance(page, int) else "p??"
+        aid = pid + "-b%03d" % seq
+        basis = b.get("basis") or ("ocr" if ocr_mode else "text_layer")
+        blocks_index.append({
+            "id": aid, "page": page, "bbox": bb, "kind": b.get("kind") or "body",
+            "math_heavy": bool(b.get("math_heavy")), "char_count": len(text),
+            "basis": basis, "symbols": _symbol_stats(text),
+        })
+        if isinstance(page, int):
+            page_index.setdefault(page, []).append(aid)
+        if not isinstance(page, int) or bb is None:
+            fidelity.append({"code": "MISSING_ANCHOR", "severity": "error",
+                             "anchor": {"id": aid, "page": page, "bbox": bb, "text": text[:60]},
+                             "message": "块缺少合法 page 或 4 元 bbox，无法指回原文。"})
+        if _MOJIBAKE_RE.search(text):
+            fidelity.append({"code": "MOJIBAKE", "severity": "error",
+                             "anchor": {"id": aid, "page": page, "bbox": bb, "text": text[:60]},
+                             "message": "文本含乱码/双重编码残留，须渲染图或 OCR 复核，不得猜字。"})
+        if _UNREADABLE_RE.search(text):
+            fidelity.append({"code": "UNREADABLE", "severity": "warning",
+                             "anchor": {"id": aid, "page": page, "bbox": bb, "text": text[:60]},
+                             "message": "文本含未判读标记（[unreadable]/□），已诚实标注，须确认无遗漏。"})
+        if _UNCLOSED_RE.search(text):
+            fidelity.append({"code": "UNCLOSED_SUPERSUB", "severity": "warning",
+                             "anchor": {"id": aid, "page": page, "bbox": bb, "text": text[:60]},
+                             "message": "上下标标记疑似未闭合（^{...}/_{...}），须对照渲染图补齐或标注。"})
+
+    eq_by_page = {}
+    for e in structure.get("equations") or []:
+        if isinstance(e, dict):
+            eq_by_page.setdefault(e.get("page"), []).append(e)
+    equation_index = []
+    used_eq = set()
+    for b in blocks:
+        text = (b.get("text") or "").strip()
+        m = _EQNUM_RE.match(text)
+        if m:
+            num = m.group(1)
+            near = None
+            for e in blocks:
+                if e is b:
+                    continue
+                if e.get("page") == b.get("page") and e.get("math_heavy") and _bbox(e):
+                    near = e
+                    break
+            equation_index.append({
+                "id": "eq-%s" % num, "number": num, "page": b.get("page"),
+                "number_bbox": _bbox(b), "text": near.get("text") if near else None,
+                "text_bbox": _bbox(near) if near else None,
+                "basis": near.get("basis", "text_layer") if near else "text_layer",
+            })
+            used_eq.add((b.get("page"), text))
+    for es in eq_by_page.values():
+        for e in es:
+            text = (e.get("text") or "").strip()
+            key = (e.get("page"), text)
+            if key in used_eq:
+                continue
+            equation_index.append({
+                "id": "eq-p%d-%s" % (e.get("page", 0) + 1, re.sub(r"\W+", "-", text[:24])),
+                "number": None, "page": e.get("page"), "number_bbox": None,
+                "text": text, "text_bbox": _bbox(e), "basis": e.get("basis") or "text_layer",
+            })
+
+    reference_index = []
+    for seq, b in enumerate(blocks):
+        text = (b.get("text") or "").strip()
+        m = _REF_RE.match(text) or _AUTHYEAR_RE.match(text)
+        if m:
+            rid = m.group(1) if _REF_RE.match(text) else "authyear"
+            reference_index.append({
+                "id": "ref-%s" % rid, "page": b.get("page"), "bbox": _bbox(b),
+                "text": text, "basis": b.get("basis", "text_layer"),
+            })
+
+    footnote_index = []
+    for seq, b in enumerate(blocks):
+        text = (b.get("text") or "").strip()
+        bb = _bbox(b)
+        page = b.get("page")
+        if bb and text and bb[1] > 0.82 * (meta.get("page_height") or 792.0):
+            if re.match(r"^[†‡*†‡]\s", text) or (re.match(r"^\d{1,2}\s", text) and len(text) < 160):
+                footnote_index.append({
+                    "id": "fn-p%02d-b%03d" % (page + 1, seq) if isinstance(page, int) else "fn-?",
+                    "page": page, "bbox": bb, "text": text,
+                    "basis": b.get("basis", "text_layer"),
+                })
+
+    uncertainty = []
+    if ocr_mode:
+        uncertainty.append("meta.engine 含 ocr：全部文字 basis=ocr，置信度低于文字层，须在 sources 中如实标注。")
+
+    return {
+        "tool": "layout_check",
+        "stage": "index",
+        "meta": {"pages": meta.get("pages"), "engine": engine,
+                 "page_width": meta.get("page_width"), "page_height": meta.get("page_height")},
+        "blocks_index": blocks_index,
+        "page_index": {str(p): page_index[p] for p in sorted(page_index)},
+        "equation_index": equation_index,
+        "reference_index": reference_index,
+        "footnote_index": footnote_index,
+        "fidelity_report": fidelity,
+        "uncertainty": uncertainty,
+        "note": "追溯索引为确定性锚点；公式编号-文本配对为候选，须渲染图确认；OCR 后校正一律标注推断。",
+    }
+
+
+# ----------------------------------------------------------------------
+# 自检
+# ----------------------------------------------------------------------
 
 def _mk_block(text, page, x0, y0, x1, y1, kind="body"):
     return {"text": text, "page": page, "bbox": [x0, y0, x1, y1],
             "size": 10.0, "flags": [], "kind": kind, "math_heavy": False}
 
 
+def _cell(text, page, x0, y0, x1, y1):
+    return {"text": text, "page": page, "bbox": [x0, y0, x1, y1]}
+
+
 def self_test():
     ok_all = True
 
-    def expect(name, doc, want_errors=None, want_warnings=None):
+    def expect(name, cond, detail=""):
         nonlocal ok_all
-        errors, warnings, _ = diagnose(doc)
-        codes_e = set(e["code"] for e in errors)
-        codes_w = set(w["code"] for w in warnings)
-        for c in (want_errors or []):
-            if c not in codes_e:
-                print("SELF-TEST FAIL [%s]: expected error %s, got %s" % (name, c, codes_e))
-                ok_all = False
-        for c in (want_warnings or []):
-            if c not in codes_w:
-                print("SELF-TEST FAIL [%s]: expected warning %s, got %s" % (name, c, codes_w))
-                ok_all = False
-        if not want_errors and errors:
-            print("SELF-TEST FAIL [%s]: unexpected errors %s" % (name, codes_e))
+        if not cond:
+            print("SELF-TEST FAIL [%s] %s" % (name, detail))
             ok_all = False
 
-    # 1) 正常单栏文档：无任何 error
+    # ---- check：诊断 ----
     good = {
         "meta": {"pages": 2, "engine": "selftest", "page_width": 612, "page_height": 792},
         "blocks": [
@@ -711,9 +1371,9 @@ def self_test():
             "figures": [],
         },
     }
-    expect("normal", good)
+    errors, warnings, _ = diagnose(good)
+    expect("check-normal", not errors, "errors=%r" % [e["code"] for e in errors])
 
-    # 2) 双栏串栏：栏内 y 逆序
     mixed = {
         "meta": {"pages": 1, "engine": "selftest", "page_width": 612, "page_height": 792},
         "blocks": [
@@ -726,13 +1386,13 @@ def self_test():
         ],
         "structure": {},
     }
-    expect("column-mix", mixed, want_warnings=["ORDER_SUSPECT"])
+    _, warnings, _ = diagnose(mixed)
+    expect("check-column-mix", "ORDER_SUSPECT" in {w["code"] for w in warnings})
 
-    # 3) 空文字层：必须报 EMPTY_TEXT_LAYER
     empty = {"meta": {"pages": 3, "engine": "selftest"}, "blocks": [], "structure": {}}
-    expect("empty-layer", empty, want_errors=["EMPTY_TEXT_LAYER"])
+    errors, _, _ = diagnose(empty)
+    expect("check-empty", "EMPTY_TEXT_LAYER" in {e["code"] for e in errors})
 
-    # 4) 乱码 + 缺锚点
     bad = {
         "meta": {"pages": 1, "engine": "selftest", "page_width": 612, "page_height": 792},
         "blocks": [
@@ -741,9 +1401,10 @@ def self_test():
         ],
         "structure": {},
     }
-    expect("mojibake+anchor", bad, want_errors=["MOJIBAKE", "MISSING_ANCHOR"])
+    errors, _, _ = diagnose(bad)
+    expect("check-mojibake-anchor",
+           "MOJIBAKE" in {e["code"] for e in errors} and "MISSING_ANCHOR" in {e["code"] for e in errors})
 
-    # 5) 章节断号 + 题注孤儿
     gap = {
         "meta": {"pages": 1, "engine": "selftest", "page_width": 612, "page_height": 792},
         "blocks": [
@@ -758,11 +1419,128 @@ def self_test():
             "tables": [], "figures": [],
         },
     }
-    expect("heading-gap+caption-orphan", gap,
-           want_warnings=["HEADING_GAP", "CAPTION_ORPHAN"])
+    _, warnings, _ = diagnose(gap)
+    wcodes = {w["code"] for w in warnings}
+    expect("check-heading-caption", "HEADING_GAP" in wcodes and "CAPTION_ORPHAN" in wcodes,
+           "got %r" % wcodes)
 
-    # 6) CLI 级冒烟：临时文件跑 check，退出码必须为 1（有 error）。
-    #    沙箱/只读环境下系统临时目录可能不可写：逐级降级，绝不崩溃。
+    # ---- order：重建 ----
+    mix = {
+        "meta": {"pages": 2, "engine": "selftest", "page_width": 612, "page_height": 792},
+        "blocks": [
+            _mk_block("Title", 0, 72, 70, 540, 90, "heading"),
+            _mk_block("L1", 0, 50, 120, 280, 134),
+            _mk_block("R1", 0, 330, 120, 560, 134),
+            _mk_block("R3", 0, 330, 180, 560, 194),
+            _mk_block("L2", 0, 50, 150, 280, 164),
+            _mk_block("R2", 0, 330, 150, 560, 164),
+            _mk_block("L3", 0, 50, 180, 280, 194),
+            _mk_block("Journal", 0, 50, 30, 562, 44),
+            _mk_block("1", 0, 296, 770, 316, 784),
+            _mk_block("Journal", 1, 50, 30, 562, 44),
+            _mk_block("Lc", 1, 50, 120, 280, 134),
+            _mk_block("Rc", 1, 330, 120, 560, 134),
+            _mk_block("2", 1, 296, 770, 316, 784),
+        ],
+        "structure": {},
+    }
+    out = build_order(mix)
+    body_texts = [b["text"] for b in out["reading_order"] if b["page"] == 0]
+    expect("order-col", body_texts == ["Title", "L1", "R1", "L2", "R2", "L3", "R3"],
+           "got %r" % (body_texts,))
+    furn = [b["text"] for b in out["page_furniture"]]
+    expect("order-furniture", "Journal" in furn and "1" in furn and "2" in furn, "got %r" % furn)
+
+    three = {
+        "meta": {"pages": 1, "engine": "selftest", "page_width": 612, "page_height": 792},
+        "blocks": [
+            _mk_block("A", 0, 40, 100, 160, 114), _mk_block("B", 0, 220, 100, 340, 114),
+            _mk_block("C", 0, 400, 100, 520, 114), _mk_block("D", 0, 40, 130, 160, 144),
+            _mk_block("E", 0, 220, 130, 340, 144), _mk_block("F", 0, 400, 130, 520, 144),
+        ],
+        "structure": {},
+    }
+    expect("order-three-col", len(detect_columns(three["blocks"], 612.0)) == 3)
+
+    # ---- tables：重建 ----
+    doc = {
+        "meta": {"pages": 1, "engine": "selftest", "page_width": 612, "page_height": 792},
+        "blocks": [],
+        "structure": {"tables": [{
+            "id": "Table 1", "page": 0, "bbox": [72, 220, 300, 280],
+            "cells": [["T (°C)", "yield (%)"], ["25", "91"], ["50"], ["75", "79"]],
+            "source": "selftest",
+        }]},
+    }
+    t = rebuild_tables(doc)["tables"][0]
+    expect("tables-normalize", t["cols"] == 2 and t["rows"] == 4, "got %dx%d" % (t["rows"], t["cols"]))
+    expect("tables-header", t["header_rows"] == [0], "got %r" % t["header_rows"])
+
+    doc2 = {
+        "meta": {"pages": 1, "engine": "selftest", "page_width": 612, "page_height": 792},
+        "blocks": [],
+        "cells": [
+            _cell("Yield (%)", 0, 72, 100, 300, 112),
+            _cell("T1", 0, 72, 120, 180, 132), _cell("T2", 0, 180, 120, 300, 132),
+            _cell("91", 0, 72, 140, 180, 152), _cell("87", 0, 180, 140, 300, 152),
+        ],
+        "structure": {"tables": [{"id": "Table 1", "page": 0, "bbox": [70, 95, 305, 160]}]},
+    }
+    t = rebuild_tables(doc2)["tables"][0]
+    spans_basis = {s["basis"] for s in t["spans"]}
+    expect("tables-colspan", "cell_bbox_colspan" in spans_basis, "got %r" % spans_basis)
+
+    doc3 = {
+        "meta": {"pages": 2, "engine": "selftest", "page_width": 612, "page_height": 792},
+        "blocks": [],
+        "structure": {"tables": [
+            {"id": "Table 2", "page": 0, "bbox": None, "cells": [["T", "yield"], ["25", "91"]]},
+            {"id": "Table 2 (continued)", "page": 1, "bbox": None, "cells": [["T", "yield"], ["50", "87"]]},
+        ]},
+    }
+    out = rebuild_tables(doc3)
+    expect("tables-crosspage", len(out["tables"]) == 1
+           and out["tables"][0]["continued"] is True
+           and out["tables"][0]["source_pages"] == [0, 1],
+           "got %r" % out["tables"])
+    expect("tables-crosspage-rows", out["tables"][0]["rows"] == 3,
+           "got %d" % out["tables"][0]["rows"])
+
+    # ---- index：保真 + 追溯 ----
+    idoc = {
+        "meta": {"pages": 1, "engine": "pymupdf", "page_width": 612, "page_height": 792},
+        "blocks": [
+            _mk_block("E = mc^{2} + \\alpha", 0, 72, 100, 400, 114, "body"),
+            {"text": "(1)", "page": 0, "bbox": [420, 100, 440, 114], "size": 10.0,
+             "flags": [], "kind": "equation_number", "math_heavy": False},
+            {"text": "x_{i,j} = ∑ w_{i,j}", "page": 0, "bbox": [72, 130, 400, 144],
+             "size": 10.0, "flags": [], "kind": "body", "math_heavy": True},
+            {"text": "y^{2", "page": 0, "bbox": [72, 160, 200, 174], "size": 10.0,
+             "flags": [], "kind": "body", "math_heavy": True},
+            _mk_block("RÃ©sumÃ© des rÃ©sultats", 0, 72, 200, 540, 214),
+            _mk_block("[1] Wang, A. et al. J. Synth. Sci. 2025, 12, 100.", 0, 72, 500, 540, 514),
+            _mk_block("† Corresponding author", 0, 72, 700, 300, 714),
+        ],
+        "structure": {"outline": [], "captions": [], "tables": [],
+                      "equations": [{"text": "x_{i,j} = ∑ w_{i,j}", "page": 0,
+                                     "bbox": [72, 130, 400, 144]}]},
+    }
+    idx = build_index(idoc)
+    codes = {f["code"] for f in idx["fidelity_report"]}
+    expect("index-mojibake", "MOJIBAKE" in codes, "got %r" % codes)
+    expect("index-unclosed", "UNCLOSED_SUPERSUB" in codes, "got %r" % codes)
+    expect("index-eq", any(e["number"] == "1" for e in idx["equation_index"]))
+    expect("index-ref", any(r["id"] == "ref-1" for r in idx["reference_index"]))
+    expect("index-fn", any(f["text"].startswith("†") for f in idx["footnote_index"]))
+
+    ocr_doc = {
+        "meta": {"pages": 1, "engine": "ocr-tesseract", "page_width": 612, "page_height": 792},
+        "blocks": [_mk_block("ocr text", 0, 72, 100, 200, 114)],
+        "structure": {},
+    }
+    expect("index-ocr-honest", any("basis=ocr" in u for u in build_index(ocr_doc)["uncertainty"]))
+
+    # ---- CLI 级冒烟：四个子命令均退出码符合预期 ----
     import os
     import tempfile
     tmpdir = None
@@ -777,22 +1555,21 @@ def self_test():
     cli_done = False
     while tmpdir is not None and not cli_done:
         try:
-            src = os.path.join(tmpdir, "parse.json")
-            out = os.path.join(tmpdir, "report.json")
-            with open(src, "w", encoding="utf-8") as f:
+            empty_path = os.path.join(tmpdir, "empty.json")
+            mix_path = os.path.join(tmpdir, "mix.json")
+            with open(empty_path, "w", encoding="utf-8") as f:
                 json.dump(empty, f, ensure_ascii=False)
-            rc = main(["check", "--parse", src, "--out", out])
-            if rc != 1:
-                print("SELF-TEST FAIL [cli]: expected exit 1 on empty layer, got %s" % rc)
-                ok_all = False
-            if not os.path.exists(out):
-                print("SELF-TEST FAIL [cli]: report not written")
-                ok_all = False
-            else:
-                rep = load_json_file(out)
-                if rep.get("ok") is not False or "environment" not in rep:
-                    print("SELF-TEST FAIL [cli]: report malformed")
-                    ok_all = False
+            with open(mix_path, "w", encoding="utf-8") as f:
+                json.dump(mix, f, ensure_ascii=False)
+            rc_check = main(["check", "--parse", empty_path, "--out", os.path.join(tmpdir, "rep.json")])
+            expect("cli-check-empty-rc", rc_check == 1, "got rc=%s" % rc_check)
+            rc_order = main(["order", "--parse", mix_path, "--out", os.path.join(tmpdir, "ord.json")])
+            expect("cli-order-rc", rc_order == 0, "got rc=%s" % rc_order)
+            rc_tables = main(["tables", "--parse", mix_path, "--out", os.path.join(tmpdir, "tab.json")])
+            expect("cli-tables-rc", rc_tables == 0, "got rc=%s" % rc_tables)
+            rc_index = main(["index", "--parse", mix_path, "--out", os.path.join(tmpdir, "idx.json")])
+            expect("cli-index-rc", rc_index == 0, "got rc=%s" % rc_index)
+            expect("cli-order-out", os.path.exists(os.path.join(tmpdir, "ord.json")))
             cli_done = True
         except OSError:
             shutil.rmtree(tmpdir, ignore_errors=True)
@@ -812,34 +1589,68 @@ def self_test():
     return 0 if ok_all else 3
 
 
+# ----------------------------------------------------------------------
+# CLI
+# ----------------------------------------------------------------------
+
+def _load_or_exit(path):
+    try:
+        return load_json_file(path), None
+    except Exception as e:  # noqa: BLE001
+        print(json.dumps({"error": "cannot read parse json: %s" % e}, ensure_ascii=False), file=sys.stderr)
+        return None, 2
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="科研 PDF 解析产物确定性版面诊断工具")
-    ap.add_argument("command", nargs="?", default="check", choices=["check"])
+    ap = argparse.ArgumentParser(description="科研 PDF 解析版面引擎（诊断/顺序/表格/索引）")
+    ap.add_argument("command", nargs="?", default="check", choices=["check", "order", "tables", "index"])
     ap.add_argument("--parse", default=None, help="解析候选 JSON（pdf_parse.py 输出或同构 schema）")
-    ap.add_argument("--out", default=None, help="报告输出路径（缺省打印到 stdout）")
+    ap.add_argument("--out", default=None, help="输出路径（缺省打印到 stdout）")
     ap.add_argument("--self-test", action="store_true", help="运行内置自检")
     args = ap.parse_args(argv)
 
     if args.self_test:
         return self_test()
     if not args.parse:
-        print("usage: layout_check.py check --parse raw.json [--out report.json]", file=sys.stderr)
+        print("usage: layout_check.py <check|order|tables|index> --parse raw.json [--out out.json]",
+              file=sys.stderr)
         return 2
-    try:
-        doc = load_json_file(args.parse)
-    except Exception as e:  # noqa: BLE001
-        print(json.dumps({"error": "cannot read parse json: %s" % e},
-                         ensure_ascii=False), file=sys.stderr)
-        return 2
-    report = build_report(doc)
-    txt = json.dumps(report, ensure_ascii=False, indent=2)
+    doc, err = _load_or_exit(args.parse)
+    if err is not None:
+        return err
+
+    if args.command == "check":
+        report = build_report(doc)
+        txt = json.dumps(report, ensure_ascii=False, indent=2)
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as f:
+                f.write(txt)
+            print("wrote %s" % args.out, file=sys.stderr)
+        else:
+            sys.stdout.write(txt + "\n")
+        return 0 if report["ok"] else 1
+
+    if not _blocks(doc) and not ((doc.get("structure") or {}).get("tables")):
+        print(json.dumps({
+            "error": "no_text_layer",
+            "hint": "无文字层且无引擎表格：判定为扫描件/图片型文档，改走 OCR 管线（渲染 300 DPI + ocr-tool），重建后 basis=ocr 并如实降低置信度。",
+        }, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+    if args.command == "order":
+        out = build_order(doc)
+    elif args.command == "tables":
+        out = rebuild_tables(doc)
+    else:
+        out = build_index(doc)
+    txt = json.dumps(out, ensure_ascii=False, indent=2)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(txt)
         print("wrote %s" % args.out, file=sys.stderr)
     else:
         sys.stdout.write(txt + "\n")
-    return 0 if report["ok"] else 1
+    return 0
 
 
 if __name__ == "__main__":
